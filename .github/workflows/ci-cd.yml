@@ -1,0 +1,56 @@
+name: Production CI/CD Pipeline
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+
+jobs:
+  # ЕТАП 1: Перевірка коду та тести (CI)
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          cache: 'pip' # Вбудоване кешування залежностей!
+
+      - name: Install dependencies (Linter & Pytest)
+        run: |
+          pip install flake8 pytest
+
+      - name: Run Linter (Fail Fast!)
+        run: flake8 . --count --select=E9,F63,F7,F82 --show-source --statistics
+
+      - name: Run Unit Tests
+        run: pytest
+
+  # ЕТАП 2: Збірка Docker-образу (тільки після успішних тестів)
+  build:
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Build Docker image
+        run: docker build -t my-python-app:${{ github.sha }} .
+
+  # ЕТАП 3: Деплой (тільки в main, не на PR!)
+  deploy:
+    needs: build
+    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Deploy to Production Server
+        env:
+          SECRET_TOKEN: ${{ secrets.DEPLOY_TOKEN }}
+        run: |
+          echo "Connecting to production server..."
+          echo "Deploying commit ${{ github.sha }}..."
+          if [ -z "$SECRET_TOKEN" ]; then exit 1; else echo "Authenticated with secret token!"; fi
